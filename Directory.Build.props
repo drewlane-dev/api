@@ -1,0 +1,54 @@
+<Project>
+
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+  </PropertyGroup>
+
+  <PropertyGroup>
+    <!--
+      Where the framework's runtime DLLs live. Two callers, one property:
+
+        agent build     -> ./framework-lib, populated by the extract-framework-libs
+                           action from base-build:<tag>
+        container build -> /opt/framework/lib, inherited from the base-build image's
+                           ENV (MSBuild seeds properties from environment variables)
+
+      The Condition is what makes both work without a single conditional in a csproj.
+      Overriding it on the command line (-p:FrameworkLibPath=...) also wins.
+    -->
+    <FrameworkLibPath Condition="'$(FrameworkLibPath)' == ''">$(MSBuildThisFileDirectory)framework-lib</FrameworkLibPath>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <!--
+      Every project in this repo, not just the API.
+
+      This lives here rather than in Api.csproj because a raw <Reference> does NOT flow
+      transitively across a <ProjectReference> the way a PackageReference does. With it
+      on the API alone, Api.csproj compiles and the test project fails with
+      "CS0246: The type or namespace name 'MyOrg' could not be found" — despite
+      referencing the API. Any project that touches framework types needs its own
+      Reference, so the repo declares it once.
+
+      Private=true copies the DLL into each output directory. Without it the API
+      compiles and then fails at startup with a FileNotFoundException.
+    -->
+    <Reference Include="MyOrg.Framework">
+      <HintPath>$(FrameworkLibPath)/MyOrg.Framework.dll</HintPath>
+      <Private>true</Private>
+    </Reference>
+  </ItemGroup>
+
+  <Target Name="FailFastOnMissingFramework" BeforeTargets="ResolveAssemblyReferences">
+    <!--
+      Without this the failure is "CS0246: MyOrg.Framework could not be found" across
+      every file that uses it, which reads like a code problem. It is a pipeline problem:
+      somebody skipped the extract step.
+    -->
+    <Error Condition="!Exists('$(FrameworkLibPath)/MyOrg.Framework.dll')"
+           Text="Framework DLLs not found at '$(FrameworkLibPath)'. Run the extract-framework-libs action (CI), or locally: docker create --name fw ghcr.io/drewlane-dev/framework/base-build:latest &amp;&amp; docker cp fw:/opt/framework/lib/. ./framework-lib/ &amp;&amp; docker rm -f fw" />
+  </Target>
+
+</Project>

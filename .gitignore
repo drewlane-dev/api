@@ -1,0 +1,6 @@
+bin/
+obj/
+
+# Extracted from the framework's base-build image at CI time. Never committed —
+# the image is the only source of truth for these bits.
+framework-lib/

@@ -1,0 +1,81 @@
+name: ci
+
+# An API change builds against the PUBLISHED framework (:latest) and never rebuilds it.
+# The only thing this workflow borrows from the framework repo is the extract action.
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  REGISTRY: ghcr.io
+  FRAMEWORK_REPO: drewlane-dev/framework
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          path: app
+
+      - name: Check out framework (for the extract action)
+        uses: actions/checkout@v5
+        with:
+          repository: ${{ env.FRAMEWORK_REPO }}
+          path: framework
+          # No token: needed while the framework repo is PUBLIC. If it goes private, add:
+          #   token: ${{ secrets.FRAMEWORK_REPO_TOKEN }}
+
+      - uses: actions/setup-dotnet@v5
+        with:
+          dotnet-version: '10.0.x'
+
+      - uses: docker/login-action@v3
+        with:
+          registry: ${{ env.REGISTRY }}
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - id: fw
+        name: Resolve published framework images
+        run: |
+          set -euo pipefail
+          fw="$(echo '${{ env.FRAMEWORK_REPO }}' | tr '[:upper:]' '[:lower:]')"
+          {
+            echo "base-build=${{ env.REGISTRY }}/$fw/base-build:latest"
+            echo "base-runtime=${{ env.REGISTRY }}/$fw/base-runtime:latest"
+          } >> "$GITHUB_OUTPUT"
+
+      - uses: ./framework/.github/actions/extract-framework-libs
+        with:
+          image: ${{ steps.fw.outputs.base-build }}
+          dest: app/framework-lib
+
+      - name: Test
+        working-directory: app
+        run: dotnet test
+
+      - name: Build and push image
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        working-directory: app
+        run: |
+          set -euo pipefail
+          repo="$(echo '${{ github.repository }}' | tr '[:upper:]' '[:lower:]')"
+          img="${{ env.REGISTRY }}/$repo:${{ github.sha }}"
+
+          # Bases passed explicitly rather than relying on the Dockerfile's defaults, so
+          # the image this workflow ships is unambiguous in the log.
+          docker build --pull \
+            --build-arg BASE_BUILD="${{ steps.fw.outputs.base-build }}" \
+            --build-arg BASE_RUNTIME="${{ steps.fw.outputs.base-runtime }}" \
+            -t "$img" .
+          docker push "$img"

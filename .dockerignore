@@ -1,0 +1,11 @@
+**/bin
+**/obj
+.git
+.github
+tests
+
+# Critical: the container build must resolve the framework from /opt/framework/lib
+# inside the base image. If a locally-extracted copy rode along in the build context
+# it could shadow that, and you would ship an image built against different DLLs than
+# the ones it runs on.
+framework-lib
