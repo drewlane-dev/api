@@ -1,3 +1,4 @@
+using System.Net;
 using System.Net.Http.Json;
 using MyOrg.Framework;
 
@@ -54,6 +55,15 @@ public sealed class NotesTests(ApiFactory factory)
 
         var all = await client.GetFromJsonAsync<EnvelopeShape<List<NoteShape>>>("/notes", Ct);
         Assert.Contains(all!.Data, n => n.Id == created.Data.Id && n.Text == text);
+    }
+
+    [Fact]
+    public async Task Over_length_notes_are_rejected()
+    {
+        var post = await factory.CreateClient()
+            .PostAsJsonAsync("/notes", new { text = new string('x', 281) }, Ct);
+
+        Assert.Equal(HttpStatusCode.BadRequest, post.StatusCode);
     }
 
     private sealed record HealthShape(string Status, string Framework);
