@@ -45,6 +45,9 @@ app.MapFrameworkHealth();
 
 app.MapPost("/notes", async (NoteInput input, NpgsqlDataSource db, IClock clock) =>
 {
+    if (string.IsNullOrWhiteSpace(input.Text) || input.Text.Length > 280)
+        return Results.BadRequest("text must be 1-280 characters");
+
     await using var cmd = db.CreateCommand("INSERT INTO notes (text) VALUES ($1) RETURNING id");
     cmd.Parameters.AddWithValue(input.Text);
     var id = (int)(await cmd.ExecuteScalarAsync())!;
